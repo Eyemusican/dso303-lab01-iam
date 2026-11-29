@@ -1,5 +1,7 @@
 # Lab 10 Working Notes
 
+**Path: A** (CloudFront SUPPORTED). Floci stored the distribution but dropped both associations, so I also ran the Path B validation.
+
 ## Steps 1 and 2: environment and env files
 
 - floci-up.sh started Floci in hybrid mode. My floci-storage-check.sh has no PASS=16 summary line, so I counted its lines: 5 [ok] and 0 [FAIL], the same as Lab 09.
@@ -11,7 +13,7 @@
 ## Steps 3 and 4: directories and support probe
 
 - Step 3 made one folder per function under labs/lab-10-lambda-edge/ (edge-viewer-request, edge-origin-response, transcript-notifier), because each deployment archive is built from its own folder.
-- Step 4 (outputs/lab-10-support-probe.txt): lambda list-functions, lambda list-layers, s3 list-buckets, logs describe-log-groups, cloudfront list-distributions and iam get-role were all SUPPORTED. The iam probe only worked because I had cut USMS_ROLE_LAMBDA down to the role name.
+- Step 4 (outputs/lab-10-support-probe.txt): lambda list-functions, lambda list-layers, s3api list-buckets, logs describe-log-groups, cloudfront list-distributions and iam get-role were all SUPPORTED. The iam probe only worked because I had cut USMS_ROLE_LAMBDA down to the role name.
 - CloudFront is SUPPORTED on my build, so I take Path A in Step 15: create the distribution and read the associations back from the API. Floci still does not run Lambda@Edge at real edge locations, so Step 16's simulator is what proves the two functions work together.
 
 ![Step 4 probe](../screenshots/lab10-step04-probe.png)
@@ -20,7 +22,7 @@
 
 - create-bucket made usms-student-data (Location /usms-student-data) with no LocationConstraint, because us-east-1 is the one region where it must be left out. head-bucket returned exit 0 for the first time in the course; in Lab 09 it was 404.
 - Tags read back: Project=USMS, Tier=data, Lab=06 (the doc's own values).
-- USMSStudentDataReadWrite names arn:aws:s3:::usms-student-data and arn:aws:s3:::usms-student-data/*, and its Deny on s3:DeleteBucket names the bucket again, so three ARNs. They now match a real bucket, so every role carrying that policy (usms-ec2-app-role, usms-ecs-task-role, usms-eks-node-role) has real permissions on a real resource. The policy was never wrong; it was waiting.
+- USMSStudentDataReadWrite names arn:aws:s3:::usms-student-data and arn:aws:s3:::usms-student-data/*, and its Deny on s3:DeleteBucket names the bucket again, so three ARNs. They now match a real bucket, so every role carrying that policy (usms-ec2-app-role, usms-ecs-task-role, usms-eks-node-role) has real permissions on a real resource. The policy was already correct, the bucket just did not exist before.
 - Floci still does not evaluate IAM, so even a caller with no permissions could read the bucket here. What changed is IAM's data, not Floci's enforcement.
 
 ![Step 5 bucket](../screenshots/lab10-step05-bucket.png)
@@ -46,7 +48,7 @@
 ## Step 8: package and create the viewer-request function
 
 - I zipped index.mjs from inside its own folder with python3 -m zipfile, so the archive has one entry named index.mjs with no folder in front; zipping from the repo root would make Lambda report Cannot find module. The zip went to outputs/, which git ignores, because it is rebuilt from committed source. COURSE_ROOT was not set in my terminal, so I set it to /c/Users/Tenzin/aws-floci-course first.
-- create-function made usms-edge-viewer-request with nodejs20.x, handler index.handler, role usms-lambda-exec-role, and the viewer-trigger limits: 128 MB and 5 seconds. A viewer-trigger function with more memory is not slow, it is rejected at association time. fileb:// reads the zip as binary; file:// would corrupt it.
+- create-function made usms-edge-viewer-request with nodejs20.x, handler index.handler, role usms-lambda-exec-role, and the limits for a viewer trigger: 128 MB and 5 seconds. A viewer trigger function with more memory is not slow, it is rejected at association time. fileb:// reads the zip as binary; file:// would corrupt it.
 - Readback: State Active, Version $LATEST. $LATEST is the mutable pointer the edge refuses (Step 11).
 
 ![Step 8 function](../screenshots/lab10-step08-function.png)
@@ -87,7 +89,7 @@
 ## Step 12: the origin-response function
 
 - A file served straight from a bucket has no Strict-Transport-Security, X-Content-Type-Options or cache policy of my own. I add them at origin-response, which runs after the origin replies and before CloudFront caches the object. The headers get stored with the object, so the function only runs on a cache miss. At viewer-response it would run on every request, cache hits too, for the same result.
-- The handler sets four security headers (HSTS, nosniff, X-Frame-Options DENY, Referrer-Policy) and overwrites them every time, so whoever uploads an object cannot pick the frame policy for the whole distribution. Paths under /transcripts/ get Cache-Control public, max-age=300, s-maxage=3600: short at the viewer and long at the edge, so a fix reaches viewers within five minutes.
+- The handler sets four security headers (HSTS, nosniff, X-Frame-Options DENY, Referrer-Policy) and overwrites them every time, so whoever uploads an object cannot pick the frame policy for the whole distribution. Paths under /transcripts/ get Cache-Control public, max-age=300, s-maxage=3600: short at the viewer and long at the edge. Browsers check again after five minutes, but the edge can keep its copy for up to an hour, so a correction only reaches viewers in five minutes if I also invalidate it (Exercise 4 design, Option B).
 - It also writes x-usms-edge-chain, which shows whether the viewer-request function ran first. Step 16 reads this. The heredoc was quoted again so ${upstream[0].value} stayed intact (line 45). node --check said syntax OK.
 - I zipped index.mjs from inside its folder and created usms-edge-origin-response with the same role. I kept 128 MB and 5 seconds even though origin triggers allow 10,240 MB and 30 seconds, because the size should fit the work, not the limit. Readback: Active, index.handler, 128, 5, nodejs20.x.
 
@@ -136,7 +138,7 @@
 - Floci has no request path (Step 15 showed it even drops the associations), so I wrote scripts/utilities/usms-edge-simulate.sh to build one. It calls the viewer-request function, checks if the result has a status key (a response means deny, so it stops), otherwise builds what the bucket would return and calls the origin-response function. It writes the trace to outputs/lab-10-edge-trace.json.
 - The outer heredoc and the inner PY blocks are quoted, so $1, ${BASH_SOURCE[0]} and $(...) run when the script runs, not when it is written. REPO_ROOT comes from BASH_SOURCE, so the script works from any folder. configs/lab-10.env does not exist until Step 23, so || true and the default values cover that. bash -n said syntax OK.
 - I ran the allow and deny events as two separate runs so each fits one screenshot. The lab runs them in one block with a line between them.
-- Allow run: three stages, the uri was normalised to /transcripts/2026/stu-00417.json, status 200, and 8 headers. x-usms-edge-chain read viewer-request-allow;student=stu-00417;origin-response, which holds the first function's string plus the second function's marker. Only real composition can produce that.
+- Allow run: three stages, the uri was normalised to /transcripts/2026/stu-00417.json, status 200, and 8 headers. x-usms-edge-chain read viewer-request-allow;student=stu-00417;origin-response, which holds the first function's string plus the second function's marker. So both functions really ran, in order.
 - Deny run: chain of one (viewer-request only), status 403, with headers content-type, cache-control no-store and x-usms-edge viewer-request-deny. An unauthenticated request costs one edge invocation and no origin traffic.
 - Verify read the trace as chain viewer-request, decision deny. Then I restored the allow trace, because Exercise 5 uploads it.
 
@@ -221,7 +223,7 @@
 ## Step 23: write configs/lab-10.env
 
 - Until now every Lab 10 value only lived in my terminal, which is why I needed a resume block after the restart. This step writes them to configs/lab-10.env so the next lab can source it. It holds names, ARNs and IDs only, no secrets, so it is safe to commit.
-- The heredoc is unquoted, so every $(...) runs now and the file holds real values. A quoted one would write command text that does nothing when sourced, and there would be no error. Across this lab I used << 'EOF' when the file had to hold exactly what I typed (Steps 6, 7, 12, 16, 17) and << EOF when values had to be filled in (Steps 15, 20, 23).
+- The heredoc is unquoted, so every $(...) runs now and the file holds real values. A quoted one would write command text that does nothing when sourced, and there would be no error. Across this lab I used << 'EOF' when the file had to hold exactly what I typed (Steps 6, 7, 12, 16, 17) and << EOF when values had to be filled in (Steps 15, 20, 21, 23).
 - max_by with to_number picks the highest version as a number, because version strings would sort 10 before 9. grep with || echo not-created turns a None into an honest value.
 - The file has 25 exports. Both edge version ARNs end in :1, the notifier alias is live with version 1, and because I took Path A the CloudFront lines are yes, ETM8YVM6GBCVYQ and ETM8YVM6GBCVYQ.cloudfront.net.
 - Verify: 25 exports, all values populated, and it sources cleanly.
@@ -233,8 +235,8 @@
 
 - This lab made source files, templates, a config file and three zip archives, so before anything goes into the history I checked which of them should not be there.
 - outputs/ is still ignored by .gitignore:1:outputs/*, both outputs/usms-edge-viewer-request.zip and outputs/lab-10-edge-trace.json are ignored, and git ls-files outputs/ only lists .gitkeep. The only .env showing is configs/lab-10.env, which is meant to be committed.
-- Problem found: the lab says the __pycache__ that py_compile made in Step 17 is excluded by .gitignore, but on my repo it was not. git status showed labs/lab-10-lambda-edge/transcript-notifier/__pycache__/notifier.cpython-314.pyc as untracked, so it would have gone into the commit. I added __pycache__/ and *.pyc to .gitignore (lines 19 and 20), and git check-ignore now names line 19. I did not delete the file, git just stops seeing it. This is the kind of thing this step is for.
-- The 51 screenshots were saved in labs/lab-10-lambda-edge/, so I move them to screenshots/ before the commit. I commit at the end of the lab, after Section 8, with the files named one by one instead of git add -A, so I do not rely on the ignore rules alone.
+- Problem found: the lab says the __pycache__ that py_compile made in Step 17 is excluded by .gitignore, but on my repo it was not. git status showed labs/lab-10-lambda-edge/transcript-notifier/__pycache__/notifier.cpython-314.pyc as untracked, so it would have gone into the commit. I added __pycache__/ and *.pyc to .gitignore (lines 19 and 20), and git check-ignore now names line 19. I did not delete the file, git just stops seeing it.
+- I had saved the screenshots in labs/lab-10-lambda-edge/ by mistake, so I moved them to screenshots/ before the commit. I commit at the end of the lab, after Section 8, with the files named one by one instead of git add -A, so I do not rely on the ignore rules alone.
 
 ![Step 24 git check, retaken after the pycache fix](../screenshots/lab10-step24-git-check.png)
 ![Step 24 pycache fix](../screenshots/lab10-step24-pycache-fix.png)
@@ -270,12 +272,21 @@ origin-response runs after the origin answers and before the object is cached, s
 
 **4. The notifier's execution role compared with its resource policy.**
 
-They answer two different questions, so they are not redundant. The resource policy on usms-transcript-notifier:live answers who may call the function: it lets s3.amazonaws.com call lambda:InvokeFunction, and S3 is the one making that call. The execution role answers what the function's code may do once it is running: Lambda gives the code usms-lambda-exec-role credentials, and the code then calls S3 itself with s3:GetObject (the head_object check). If I delete the resource policy, S3 is no longer allowed to invoke the function, so uploads trigger nothing, silently, because the function never runs and leaves no log. If I delete the s3:GetObject permission from the role, the function still runs on every upload, but the head_object call is denied, so readable comes back false with an AccessDenied error. Floci enforces neither, which is why I had to read both policies to check them.
+They answer two different questions, so they are not redundant. The resource policy on usms-transcript-notifier:live answers who may call the function: it lets s3.amazonaws.com call lambda:InvokeFunction, and S3 is the one making that call. The execution role answers what the function's code may do once it is running: Lambda gives the code usms-lambda-exec-role credentials, and the code then calls S3 itself with s3:GetObject (the head_object check). If I delete the resource policy, S3 is no longer allowed to invoke the function, so uploads trigger nothing, silently, because the function never runs and leaves no log. If I delete the s3:GetObject permission from the role, the function still runs on every upload, but the head_object call is denied, so readable comes back false and read_error is ClientError (S3 refused it with AccessDenied). Floci enforces neither, which is why I had to read both policies to check them.
 
 **5. --source-arn and --source-account in Step 19.**
 
-Without them, the statement trusts s3.amazonaws.com in general. Someone in another AWS account could make their own bucket, point its notification at my function's ARN, and S3 would invoke my function for them, because S3 is allowed to. They could then feed my function fake transcript events and run up my bill. That is the confused deputy problem: S3 is the deputy with permission, and it ends up acting for the wrong person. --source-arn limits it to events from arn:aws:s3:::usms-student-data, and --source-account limits it to my account. The account check matters too, because bucket names are global, and if my bucket were ever deleted someone else could create a bucket with the same name. In Lab 09 I did the same thing on the trust policy of usms-lambda-exec-role with the aws:SourceArn and aws:SourceAccount conditions. They are the same idea: when an AWS service acts on my behalf, I say which of my resources and which account it is allowed to act for. On Floci the stored statement only kept the SourceArn part, which I noted in Step 19.
+Without them, the statement trusts s3.amazonaws.com in general. Someone in another AWS account could make their own bucket, point its notification at my function's ARN, and S3 would invoke my function for them, because S3 is allowed to. They could then feed my function fake transcript events and run up my bill. That is the confused deputy problem: S3 is the deputy with permission, and it ends up acting for the wrong person. --source-arn limits it to events from arn:aws:s3:::usms-student-data, and --source-account limits it to my account. The account check matters too, because bucket names are global, and if my bucket were ever deleted someone else could create a bucket with the same name. In Lab 09 I did the same thing on the trust policy of usms-lambda-exec-role with the aws:SourceArn and aws:SourceAccount conditions. Step 6 of this lab replaced that trust policy with the two principal version, so those conditions are gone from the role now, and the Step 19 statement is the only confused deputy guard left on the notifier. They are the same idea: when an AWS service acts on my behalf, I say which of my resources and which account it is allowed to act for. On Floci the stored statement only kept the SourceArn part, which I noted in Step 19.
 
 **6. Environment variables on an edge function in Step 14.**
 
 The update-function-configuration call succeeded because environment variables are a normal, legal Lambda feature. Lambda does not know the function will be used at the edge. The validation happens in CloudFront, when the function is associated with a distribution in create-distribution or update-distribution, which is a different API call about a different resource. Only then does AWS reject it with InvalidLambdaFunctionAssociation. So the mistake is only caught late, maybe minutes later, in the middle of a deployment. That means I have to check edge rules myself before associating, which is what edge_eligibility in Step 14 and verify-lab-10.sh do. It is the same lesson as the rest of this lab: a command that succeeds only proves the service accepted it, not that it did what I meant. In Step 15 create-distribution succeeded but Floci dropped both associations, and in Step 20 the notification would work even without the Step 19 permission. In both cases I only knew the real state by reading it back.
+
+## Section 15: keep and clean up
+
+- I kept everything the lab lists: usms-student-data and its objects under transcripts/evidence/, the three functions with their versions, alias live on version 1, the resource policy on :live, the bucket notification, the two principal trust on usms-lambda-exec-role, the distribution ETM8YVM6GBCVYQ, configs/lab-10.env and the scripts. I also kept usms-edge-exec-role and USMSEdgeBasic from Exercise 2.
+- There was nothing to clean up. The Step 14 environment variables were already removed in Step 14, and I moved live back to version 1 in Step 18. The outputs/ evidence files stay on my laptop and are not committed. I did not run lab-10-cleanup.sh.
+
+## Commit
+
+- I committed Lab 10 as "Updating lab 10" (e0f6517), 101 files, with the paths named one by one instead of git add -A. My scratch file ac.md and the ignored __pycache__ folder stayed out, and I did not touch any Lab 08 or Lab 09 file.

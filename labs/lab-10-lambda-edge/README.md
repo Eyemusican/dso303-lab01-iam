@@ -36,7 +36,7 @@ I created usms-student-data, the bucket the IAM policies have named since Lab 01
 - [../../templates/lab-10-distribution-config.json](../../templates/lab-10-distribution-config.json) (points at origin-response version 2 after Exercise 1)
 - [../../templates/lab-10-bucket-notification.json](../../templates/lab-10-bucket-notification.json)
 - [../../templates/lab-10-s3-event.json](../../templates/lab-10-s3-event.json)
-- [../../configs/lab-10.env](../../configs/lab-10.env) (25 exports, no secrets)
+- [../../configs/lab-10.env](../../configs/lab-10.env) (25 exports, no secrets, written in Step 23, so it still names version 1 of both edge functions)
 - [../../scripts/utilities/usms-edge-simulate.sh](../../scripts/utilities/usms-edge-simulate.sh)
 - [../../scripts/utilities/usms-edge-report.sh](../../scripts/utilities/usms-edge-report.sh) (Exercise 3)
 - [../../scripts/utilities/lab-10-s3-readiness.sh](../../scripts/utilities/lab-10-s3-readiness.sh) (Exercise 5)
@@ -49,6 +49,7 @@ My Step 4 probe showed Lambda, S3, IAM and CloudFront as SUPPORTED, so I took Pa
 
 What did not work and what I did instead:
 
+- My floci-storage-check.sh prints 5 [ok] lines and no PASS=16 summary, the same as in Lab 09, so I counted 5 ok and 0 FAIL instead.
 - The first invoke timed out because the Node.js 20 runtime image was not on my laptop. I pulled public.ecr.aws/lambda/nodejs:20 and added --cli-read-timeout 300 to the invokes for the cold start.
 - --log-type Tail returned LogResult None and no log groups were created, so I used the returned payloads as evidence, as the lab says.
 - create-distribution worked, but Floci stored the distribution with LambdaFunctionAssociations Quantity 0 even though I sent two. I ran the Path B structural validation as well (11 ok checks) and used usms-edge-simulate.sh as the proof that the chain runs.

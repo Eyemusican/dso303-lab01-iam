@@ -4,13 +4,13 @@ Tenzin Namgay, DSO303. Done on Floci 2.0.1 in Git Bash. Floci limitations are wr
 
 ## Exercise 1: extend the security header set
 
-Task: add Content-Security-Policy: default-src 'self' to the origin-response function by editing the SECURITY_HEADERS object only, deploy it, publish version 2, keep version 1, and point the distribution config at version 2.
+**Task:** add Content-Security-Policy: default-src 'self' to the origin-response function by editing the SECURITY_HEADERS object only, deploy it, publish version 2, keep version 1, and point the distribution config at version 2.
 
-What I did:
+**What I did:**
 
 - I added one entry to SECURITY_HEADERS in labs/lab-10-lambda-edge/edge-origin-response/index.mjs: 'content-security-policy' with value "default-src 'self'". The value is in double quotes because it has single quotes inside. No second block of code was added. node --check said syntax OK.
-- I rebuilt the zip from inside the folder, ran update-function-code (this only changes $LATEST), and published version 2 with the description Lab 10 Ex1 - adds Content-Security-Policy.
-- list-versions-by-function showed $LATEST 1130 bytes, version 1 1092 bytes (Lab 10 - initial edge release) and version 2 1130 bytes. Version 1 still has the old smaller code, so it was not deleted or overwritten.
+- I rebuilt the zip from inside the folder, ran update-function-code (this only changes $LATEST), and published version 2 with the description "Lab 10 Ex1 - adds Content-Security-Policy".
+- list-versions-by-function showed $LATEST 1130 bytes, version 1 1092 bytes ("Lab 10 - initial edge release") and version 2 1130 bytes. Version 1 still has the old smaller code, so it was not deleted or overwritten.
 - I changed only the origin-response association in templates/lab-10-distribution-config.json from :1 to :2. The viewer-request association stays on :1, and the file is still valid JSON.
 
 Floci limitation: I invoked the function with no qualifier and with --qualifier 1. Both reported ExecutedVersion $LATEST and both returned five security headers. Floci ignores --qualifier on invoke (it did the same on get-function-configuration in Step 18) and always runs $LATEST. On real AWS, --qualifier 1 would run the frozen version 1 code and return four headers. So I used the CodeSize of each version (1092 against 1130) as my proof that version 1 still holds the original code. The lab's Section 11 says --qualifier works on Floci, but on my build it did not.
@@ -24,9 +24,9 @@ Result: $LATEST and version 2 have five security headers, version 1 is kept with
 
 ## Exercise 2: a dedicated edge execution role
 
-Task: the edge functions never touch the bucket, so give them their own role usms-edge-exec-role with a new policy USMSEdgeBasic that only allows CloudWatch Logs writes on /aws/lambda/usms-edge-*, trusting lambda and edgelambda. Repoint both edge functions at it, publish new versions, and leave usms-lambda-exec-role alone.
+**Task:** the edge functions never touch the bucket, so give them their own role usms-edge-exec-role with a new policy USMSEdgeBasic that only allows CloudWatch Logs writes on /aws/lambda/usms-edge-*, trusting lambda and edgelambda. Repoint both edge functions at it, publish new versions, and leave usms-lambda-exec-role alone.
 
-What I did:
+**What I did:**
 
 - I looked at the Lab 01 policies/usms-lambda-basic-policy.json first. It has two statements: logs writes on arn:aws:logs:us-east-1:000000000000:* and s3:GetObject on the bucket. For the edge I kept only the logs part.
 - I wrote policies/usms-edge-basic-policy.json with one statement (logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents) on two resources: log-group:/aws/lambda/usms-edge-* for the group, and log-group:/aws/lambda/usms-edge-*:* where the trailing :* covers the streams. There are no s3 actions in it (grep counted 0).
@@ -42,6 +42,8 @@ What happened to version 1's role: nothing. A published version freezes the code
 
 I used list-versions-by-function to read each version's role, because Floci ignores --qualifier on get-function-configuration (Step 18). I did not change the distribution config in this exercise, since the task did not ask for it. In a real rollout I would point it at viewer-request:2 and origin-response:3 so the edge actually runs with the smaller role.
 
+lab-10-cleanup.sh does not remove usms-edge-exec-role or USMSEdgeBasic, because they came from this exercise and not from the lab steps. At the end of the course I would detach the policy, delete the role and then delete the policy by hand.
+
 Note for real AWS: Lambda@Edge writes logs in the region nearest the viewer, so a real policy would probably need other regions as well as us-east-1. I kept us-east-1 to match the Lab 01 shape and the lab's scope rule.
 
 ![Ex2 look](../../screenshots/lab10-ex2-look.png)
@@ -51,7 +53,7 @@ Note for real AWS: Lambda@Edge writes logs in the region nearest the viewer, so 
 
 ## Exercise 3: an edge readiness report
 
-Task: write scripts/utilities/usms-edge-report.sh that prints one JSON document with every usms- function (name, runtime, memory, timeout, published versions, aliases, env_vars, edge_eligible). edge_eligible is true only when the runtime is Node or Python, there are no env variables and no VPC, there is at least one published version, and memory and timeout are within 128/5 for a viewer function or 10240/30 otherwise.
+**Task:** write scripts/utilities/usms-edge-report.sh that prints one JSON document with every usms- function (name, runtime, memory, timeout, published versions, aliases, env_vars, edge_eligible). edge_eligible is true only when the runtime is Node or Python, there are no env variables and no VPC, there is at least one published version, and memory and timeout are within 128/5 for a viewer function or 10240/30 otherwise.
 
 How the script meets the constraints:
 
@@ -79,20 +81,20 @@ The lab says the notifier should be false for two independent reasons, but with 
 
 ## Exercise 4: design the transcript delivery policy
 
-Task: a one to two page design document, no commands. It is in notes/lab-10-edge-design.md.
+**Task:** a one to two page design document, no commands. It is in notes/lab-10-edge-design.md.
 
 Summary of my choices:
 
 - The token check and URI lowercasing run at Lambda@Edge viewer-request, because they must run before the cache on every request, and a refused request never reaches the origin. A CloudFront Function would be cheaper if the tokens are HMAC signed, and I wrote down that I would check that first.
 - The cache key is the lowercased URI only. No session token, cookies, query string or User-Agent, because a per login token would make every request a miss.
-- For the five minute correction window I gave two options: s-maxage=300 with conditional revalidation (304 Not Modified means no re-download), or a long s-maxage plus an invalidation triggered by a regional Lambda on S3 upload. Browser max-age stays at 300 or less either way, because browser copies cannot be invalidated.
+- For the five minute correction window I gave two options: s-maxage=300 with conditional revalidation (a 304 Not Modified means the file is not downloaded again), or a long s-maxage plus an invalidation triggered by a regional Lambda on S3 upload. Browser max-age stays at 300 or less either way, because browser copies cannot be invalidated.
 - The refusal report comes from CloudFront standard logs in one S3 bucket, counted with a scheduled query, because edge function logs land in the region nearest each viewer.
 - The wrong tool for the edge: surviving an unreachable origin. That is a CloudFront origin group with a replicated bucket, plus maybe stale-if-error, not code.
 - What I would measure first: how often transcripts are corrected and how long invalidations take, the cache hit ratio, and how long the token check takes.
 
 ## Exercise 5: hand the S3 lab a bucket it can start from
 
-Task: find and validate the Lab 09 bucket policy draft without applying it, upload the allow trace and confirm the notifier saw it, and write outputs/lab-10-s3-readiness.txt with a command sequence that can be run again.
+**Task:** find and validate the Lab 09 bucket policy draft without applying it, upload the allow trace and confirm the notifier saw it, and write outputs/lab-10-s3-readiness.txt with a command sequence that can be run again.
 
 Point 1, the draft: outputs/lab-09-bucket-policy-draft.json already existed from Lab 09 Exercise 5, so I did not generate a new one. It has 8 statements: six Allow statements, one per role that already had bucket access (usms-backup-operator-role, usms-ec2-app-role, usms-ecs-task-role, usms-eks-node-role, usms-lambda-exec-role, usms-transcripts-reader-role), DenyAnyRequestNotOverTls with Principal "*", and DenyEveryoneElse, which has no Principal key (it uses NotPrincipal).
 
