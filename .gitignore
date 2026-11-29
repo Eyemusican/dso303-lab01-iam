@@ -14,3 +14,7 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# Python bytecode (Lab 10 Step 17 py_compile)
+__pycache__/
+*.pyc
