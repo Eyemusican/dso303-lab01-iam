@@ -18,3 +18,5 @@ Thumbs.db
 # Python bytecode (Lab 10 Step 17 py_compile)
 __pycache__/
 *.pyc
+labs/lab-11-cicd/app/dist/
+labs/lab-11-cicd/app-results/dist/
