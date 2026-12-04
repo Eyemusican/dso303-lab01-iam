@@ -20,3 +20,4 @@ __pycache__/
 *.pyc
 labs/lab-11-cicd/app/dist/
 labs/lab-11-cicd/app-results/dist/
+docker-compose.yml.bak-*
