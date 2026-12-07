@@ -1,0 +1,22 @@
+{
+  "name": "usms-transcript-notifier",
+  "id": "a50ec99361e1c1d8",
+  "trace_id": "1-6b161be9-4a3d9a67f9565dbe30a0a341",
+  "start_time": 1796611049.336,
+  "end_time": 1796611049.456,
+  "origin": "AWS::Lambda::Function",
+  "annotations": {
+    "faculty": "science",
+    "stage": "notify",
+    "transcript_bytes": 2184,
+    "readable": true
+  },
+  "metadata": {
+    "usms": {
+      "key": "transcripts/science/stu-00417.json",
+      "bucket": "usms-student-data",
+      "alias": "live",
+      "handler": "notifier.handler"
+    }
+  }
+}

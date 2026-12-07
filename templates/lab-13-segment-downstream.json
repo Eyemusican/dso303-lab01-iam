@@ -1,0 +1,24 @@
+{
+  "name": "usms-student-data",
+  "id": "14c6889640d449ac",
+  "trace_id": "1-6b161be9-4a3d9a67f9565dbe30a0a341",
+  "parent_id": "a50ec99361e1c1d8",
+  "type": "subsegment",
+  "start_time": 1796611066.032,
+  "end_time": 1796611066.05,
+  "origin": "AWS::S3::Bucket",
+  "http": {
+    "request": {
+      "method": "HEAD",
+      "url": "https://usms-student-data.s3.us-east-1.amazonaws.com/transcripts/science/stu-00417.json"
+    },
+    "response": {
+      "status": 200,
+      "content_length": 2184
+    }
+  },
+  "annotations": {
+    "faculty": "science",
+    "stage": "origin"
+  }
+}
